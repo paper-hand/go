@@ -64,7 +64,7 @@ func TestVMsCreate(t *testing.T) {
 	vm, err := c.VMs.Create(Config{
 		VCPU:        4,
 		Memory:      "8GB",
-		Region:      "us-east-1",
+		Region:      RegionUSEast,
 		IdleTimeout: 300,
 		Description: "test box",
 		Template:    "node-22", // must NOT be serialized
@@ -105,9 +105,9 @@ func TestVMsCreate(t *testing.T) {
 		t.Errorf("type = %v, want linux/amd64", gotBody["type"])
 	}
 
-	// Optional fields are forwarded.
-	if gotBody["region"] != "us-east-1" {
-		t.Errorf("region = %v, want us-east-1", gotBody["region"])
+	// Optional fields are forwarded. A typed Region marshals as its wire string.
+	if gotBody["region"] != "us-east" {
+		t.Errorf("region = %v, want us-east", gotBody["region"])
 	}
 	if v, _ := gotBody["idleTimeout"].(float64); v != 300 {
 		t.Errorf("idleTimeout = %v, want 300", gotBody["idleTimeout"])

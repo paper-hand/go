@@ -12,7 +12,11 @@ import (
 func Example() {
 	ph := paperhand.NewClient(os.Getenv("PAPERHAND_API_KEY"))
 
-	vm, err := ph.VMs.Create(paperhand.Config{VCPU: 4, Memory: "8GB"})
+	vm, err := ph.VMs.Create(paperhand.Config{
+		VCPU:   4,
+		Memory: "8GB",
+		Region: paperhand.RegionUSEast,
+	})
 	if err != nil {
 		fmt.Println("create failed:", err)
 		return

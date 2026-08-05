@@ -26,7 +26,11 @@ import (
 func main() {
 	ph := paperhand.NewClient(os.Getenv("PAPERHAND_API_KEY"))
 
-	vm, _ := ph.VMs.Create(paperhand.Config{VCPU: 4, Memory: "8GB"})
+	vm, _ := ph.VMs.Create(paperhand.Config{
+		VCPU:   4,
+		Memory: "8GB",
+		Region: paperhand.RegionUSEast,
+	})
 	defer vm.Destroy()
 
 	test, _ := vm.Exec(paperhand.ExecConfig{Command: "npm test"})
@@ -81,3 +85,11 @@ ph := paperhand.NewClient(
 
 Non-2xx API responses are returned as `*paperhand.Error`, which carries the
 HTTP `Status` and parsed `Message`.
+
+## Regions
+
+`Config.Region` is a typed `paperhand.Region`. Use one of the exported
+constants (the full set is available as `paperhand.Regions`):
+
+`RegionUSEast`, `RegionUSWest`, `RegionAPAC`, `RegionEWEast`, `RegionEUCentral`,
+`RegionHongKong`, `RegionAfricaSouth`, `RegionMainlandChina`.

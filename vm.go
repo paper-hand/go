@@ -5,6 +5,32 @@ import (
 	"encoding/json"
 )
 
+// Region is a Paperhand VM region. Mirrors the API's vmRegions.
+type Region string
+
+const (
+	RegionUSEast        Region = "us-east"
+	RegionUSWest        Region = "us-west"
+	RegionAPAC          Region = "apac"
+	RegionEWEast        Region = "ew-east"
+	RegionEUCentral     Region = "eu-central"
+	RegionHongKong      Region = "hong-kong"
+	RegionAfricaSouth   Region = "africa-south"
+	RegionMainlandChina Region = "mainland-china"
+)
+
+// Regions is the full set of valid VM regions.
+var Regions = []Region{
+	RegionUSEast,
+	RegionUSWest,
+	RegionAPAC,
+	RegionEWEast,
+	RegionEUCentral,
+	RegionHongKong,
+	RegionAfricaSouth,
+	RegionMainlandChina,
+}
+
 // Config describes the desired VM specification passed to VMsService.Create.
 type Config struct {
 	// VCPU is the number of virtual CPUs.
@@ -17,7 +43,7 @@ type Config struct {
 	// "linux/amd64" in Create.
 	Type string `json:"type"`
 	// Region is the optional target region.
-	Region string `json:"region,omitempty"`
+	Region Region `json:"region,omitempty"`
 	// IdleTimeout is the optional idle timeout, in seconds, after which the
 	// instance is paused.
 	IdleTimeout int `json:"idleTimeout,omitempty"`
