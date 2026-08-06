@@ -9,4 +9,10 @@ const (
 	routeVMExec      = "/vm/execute-command"
 	routeVMPause     = "/vm/pause-instance"
 	routeVMTerminate = "/vm/terminate-instance"
+
+	// Shelves routes.
+	routeShelvesCreate = "/shelf"
+	// routeShelfGet is the base path for fetching a single shelf; the id or
+	// slug is appended as the trailing path segment (e.g. "/shelf/my-reports").
+	routeShelfGet = "/shelf"
 )

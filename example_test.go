@@ -38,6 +38,16 @@ func Example() {
 	for _, t := range templates {
 		fmt.Println(t.ID)
 	}
+
+	shelf, err := ph.Shelves.Create(paperhand.ShelfConfig{
+		Name:    "My Shelf",
+		Privacy: paperhand.ShelfPrivacyPrivate,
+	})
+	if err != nil {
+		fmt.Println("shelf create failed:", err)
+		return
+	}
+	fmt.Println(shelf.Slug)
 }
 
 // ExampleClient_options shows configuring the client with functional options.

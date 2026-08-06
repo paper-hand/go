@@ -307,3 +307,199 @@ func TestTemplatesList(t *testing.T) {
 		}
 	}
 }
+
+func TestShelvesCreate(t *testing.T) {
+	var (
+		gotMethod string
+		gotPath   string
+		gotAuth   string
+		gotType   string
+		gotBody   map[string]any
+	)
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		gotType = r.Header.Get("Content-Type")
+
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Fatalf("unmarshal body: %v", err)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"shelfId":"shelf_abc123","slug":"my-shelf"}`)
+	})
+
+	shelf, err := c.Shelves.Create(ShelfConfig{
+		Name:    "My Shelf",
+		Privacy: ShelfPrivacyRestricted,
+		UserIDs: []string{"user_1", "user_2"},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if gotMethod != http.MethodPost {
+		t.Errorf("method = %q, want POST", gotMethod)
+	}
+	if gotPath != routeShelvesCreate {
+		t.Errorf("path = %q, want %q", gotPath, routeShelvesCreate)
+	}
+	if gotAuth != "Bearer ph_test_key" {
+		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer ph_test_key")
+	}
+	if gotType != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", gotType)
+	}
+
+	if gotBody["name"] != "My Shelf" {
+		t.Errorf("name = %v, want 'My Shelf'", gotBody["name"])
+	}
+	if gotBody["privacy"] != "restricted" {
+		t.Errorf("privacy = %v, want restricted", gotBody["privacy"])
+	}
+
+	// userIds are forwarded when provided.
+	members, ok := gotBody["userIds"].([]any)
+	if !ok {
+		t.Fatalf("userIds missing or wrong type; body = %v", gotBody)
+	}
+	if len(members) != 2 || members[0] != "user_1" || members[1] != "user_2" {
+		t.Errorf("userIds = %v, want [user_1 user_2]", members)
+	}
+
+	if shelf == nil {
+		t.Fatal("Create returned nil Shelf")
+	}
+	if shelf.ID != "shelf_abc123" {
+		t.Errorf("shelf.ID = %q, want %q", shelf.ID, "shelf_abc123")
+	}
+	if shelf.Slug != "my-shelf" {
+		t.Errorf("shelf.Slug = %q, want %q", shelf.Slug, "my-shelf")
+	}
+}
+
+func TestShelvesGet(t *testing.T) {
+	var (
+		gotMethod string
+		gotPath   string
+		gotAuth   string
+	)
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"shelf":{"_id":"shelf_abc123","_creationTime":1700000000000,"name":"My Reports","slug":"my_reports","privacy":"public"}}`)
+	})
+
+	shelf, err := c.Shelves.Get("my_reports")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if gotMethod != http.MethodGet {
+		t.Errorf("method = %q, want GET", gotMethod)
+	}
+	if want := routeShelfGet + "/my_reports"; gotPath != want {
+		t.Errorf("path = %q, want %q", gotPath, want)
+	}
+	if gotAuth != "Bearer ph_test_key" {
+		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer ph_test_key")
+	}
+
+	if shelf == nil {
+		t.Fatal("Get returned nil ShelfDetails")
+	}
+	if shelf.ID != "shelf_abc123" {
+		t.Errorf("shelf.ID = %q, want %q", shelf.ID, "shelf_abc123")
+	}
+	if shelf.Name != "My Reports" {
+		t.Errorf("shelf.Name = %q, want %q", shelf.Name, "My Reports")
+	}
+	if shelf.Slug != "my_reports" {
+		t.Errorf("shelf.Slug = %q, want %q", shelf.Slug, "my_reports")
+	}
+	if shelf.Privacy != ShelfPrivacyPublic {
+		t.Errorf("shelf.Privacy = %q, want %q", shelf.Privacy, ShelfPrivacyPublic)
+	}
+	if shelf.CreatedAt != 1700000000000 {
+		t.Errorf("shelf.CreatedAt = %d, want %d", shelf.CreatedAt, int64(1700000000000))
+	}
+}
+
+func TestShelvesGetEscapesPathSegment(t *testing.T) {
+	var gotRawPath string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		// EscapedPath reflects the wire-level, percent-encoded path.
+		gotRawPath = r.URL.EscapedPath()
+		_, _ = io.WriteString(w, `{"shelf":{"_id":"shelf_1","name":"n","slug":"s","privacy":"private","_creationTime":1}}`)
+	})
+
+	if _, err := c.Shelves.Get("my reports"); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if want := routeShelfGet + "/my%20reports"; gotRawPath != want {
+		t.Errorf("escaped path = %q, want %q", gotRawPath, want)
+	}
+}
+
+func TestShelvesGetNotFound(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":"shelf not found"}`)
+	})
+
+	shelf, err := c.Shelves.Get("missing")
+	if shelf != nil {
+		t.Errorf("shelf = %v, want nil", shelf)
+	}
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+
+	var apiErr *Error
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error is not *Error: %T (%v)", err, err)
+	}
+	if apiErr.Status != http.StatusNotFound {
+		t.Errorf("Status = %d, want %d", apiErr.Status, http.StatusNotFound)
+	}
+	if apiErr.Message != "shelf not found" {
+		t.Errorf("Message = %q, want %q", apiErr.Message, "shelf not found")
+	}
+}
+
+func TestShelvesCreateDefaultsPrivacy(t *testing.T) {
+	var gotBody map[string]any
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		_, _ = io.WriteString(w, `{"shelfId":"shelf_1","slug":"unnamed"}`)
+	})
+
+	if _, err := c.Shelves.Create(ShelfConfig{Name: "Defaults"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// Privacy defaults to "private" when empty.
+	if gotBody["privacy"] != "private" {
+		t.Errorf("privacy = %v, want private", gotBody["privacy"])
+	}
+
+	// userIds is omitted when not provided.
+	if _, ok := gotBody["userIds"]; ok {
+		t.Errorf("body must not contain %q key when unset; body = %v", "userIds", gotBody)
+	}
+}

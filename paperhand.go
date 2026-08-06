@@ -33,6 +33,9 @@ import (
 // WithBaseURL when talking to a non-production environment.
 const DefaultBaseURL = "https://api.paperhand.io"
 
+// Version is the semantic version of this SDK.
+const Version = "0.1.3"
+
 // Client is the entry point for the Paperhand SDK. Construct one with
 // NewClient. It is safe for concurrent use by multiple goroutines.
 type Client struct {
@@ -44,6 +47,8 @@ type Client struct {
 	VMs *VMsService
 	// Templates lists the available VM templates.
 	Templates *TemplatesService
+	// Shelves manages shelves.
+	Shelves *ShelvesService
 }
 
 // Option configures a Client. Pass options to NewClient.
@@ -87,6 +92,7 @@ func NewClient(apiKey string, opts ...Option) *Client {
 
 	c.VMs = &VMsService{client: c}
 	c.Templates = &TemplatesService{client: c}
+	c.Shelves = &ShelvesService{client: c}
 
 	return c
 }
@@ -113,6 +119,21 @@ func (e *Error) Error() string {
 // decodes the JSON response into out (which may be nil). Non-2xx responses are
 // returned as *Error.
 func (c *Client) do(ctx context.Context, path string, body, out any) error {
+	return c.request(ctx, http.MethodPost, path, body, out)
+}
+
+// get performs a GET request to the given API path with no body and decodes the
+// JSON response into out (which may be nil). It mirrors do's auth header and
+// {"error": ...}-based *Error handling. Non-2xx responses are returned as
+// *Error.
+func (c *Client) get(ctx context.Context, path string, out any) error {
+	return c.request(ctx, http.MethodGet, path, nil, out)
+}
+
+// request issues an HTTP request with the given method to the given API path,
+// optionally with a JSON body, and decodes the JSON response into out (which
+// may be nil). Non-2xx responses are returned as *Error.
+func (c *Client) request(ctx context.Context, method, path string, body, out any) error {
 	var reqBody io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -123,13 +144,15 @@ func (c *Client) do(ctx context.Context, path string, body, out any) error {
 	}
 
 	url := strings.TrimRight(c.baseURL, "/") + path
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, url, reqBody)
 	if err != nil {
 		return fmt.Errorf("paperhand: build request: %w", err)
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
-	req.Header.Set("Content-Type", "application/json")
+	if reqBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
