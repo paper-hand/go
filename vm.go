@@ -12,7 +12,7 @@ const (
 	RegionUSEast        Region = "us-east"
 	RegionUSWest        Region = "us-west"
 	RegionAPAC          Region = "apac"
-	RegionEWEast        Region = "ew-east"
+	RegionEWEast        Region = "eu-west"
 	RegionEUCentral     Region = "eu-central"
 	RegionHongKong      Region = "hong-kong"
 	RegionAfricaSouth   Region = "africa-south"
