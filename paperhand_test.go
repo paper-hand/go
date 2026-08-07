@@ -149,6 +149,75 @@ func TestVMsCreateRespectsExplicitDefaults(t *testing.T) {
 	}
 }
 
+func TestVMsCreateBindsShelves(t *testing.T) {
+	var gotBody map[string]any
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Fatalf("unmarshal body: %v", err)
+		}
+		_, _ = io.WriteString(w, `{"instanceId":"vm_1","shelves":["shelf_1"]}`)
+	})
+
+	if _, err := c.VMs.Create(Config{
+		VCPU:   1,
+		Memory: "1GB",
+		Shelves: []ShelfBinding{
+			{ID: "shelf_existing"},
+			{Slug: "exports", CreateIfSlugNotExist: true, ErrOnCreateDuplicate: true},
+		},
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	shelves, ok := gotBody["shelves"].([]any)
+	if !ok {
+		t.Fatalf("shelves missing or wrong type; body = %v", gotBody)
+	}
+	if len(shelves) != 2 {
+		t.Fatalf("got %d shelves, want 2; shelves = %v", len(shelves), shelves)
+	}
+
+	first, _ := shelves[0].(map[string]any)
+	if first["id"] != "shelf_existing" {
+		t.Errorf("shelves[0].id = %v, want shelf_existing", first["id"])
+	}
+	// A binding by id must not carry slug-only fields.
+	if _, ok := first["slug"]; ok {
+		t.Errorf("shelves[0] must not contain %q; got %v", "slug", first)
+	}
+
+	second, _ := shelves[1].(map[string]any)
+	if second["slug"] != "exports" {
+		t.Errorf("shelves[1].slug = %v, want exports", second["slug"])
+	}
+	if second["createIfSlugNotExist"] != true {
+		t.Errorf("shelves[1].createIfSlugNotExist = %v, want true", second["createIfSlugNotExist"])
+	}
+	if second["errOnCreateDuplicate"] != true {
+		t.Errorf("shelves[1].errOnCreateDuplicate = %v, want true", second["errOnCreateDuplicate"])
+	}
+}
+
+func TestVMsCreateOmitsShelvesWhenEmpty(t *testing.T) {
+	var gotBody map[string]any
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		_, _ = io.WriteString(w, `{"instanceId":"vm_1"}`)
+	})
+
+	if _, err := c.VMs.Create(Config{VCPU: 1, Memory: "1GB"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	// An empty slice is json:"...,omitempty" and must not appear on the wire.
+	if _, ok := gotBody["shelves"]; ok {
+		t.Errorf("body must not contain %q key when unset; body = %v", "shelves", gotBody)
+	}
+}
+
 func TestVMExec(t *testing.T) {
 	var (
 		gotPath string

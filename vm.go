@@ -31,6 +31,23 @@ var Regions = []Region{
 	RegionMainlandChina,
 }
 
+// ShelfBinding binds a shelf to a VM at creation time. Reference an existing
+// shelf by ID or by Slug; a slug can optionally be created on the fly. The
+// caller must be able to access the shelf or VM creation fails. Newly created
+// shelves are private by default.
+type ShelfBinding struct {
+	// ID of an existing shelf. VM creation fails if the caller can't access it.
+	ID string `json:"id,omitempty"`
+	// Slug of a shelf. The same access rules as ID apply.
+	Slug string `json:"slug,omitempty"`
+	// CreateIfSlugNotExist creates the shelf when the slug doesn't exist
+	// (private by default). Only meaningful alongside Slug.
+	CreateIfSlugNotExist bool `json:"createIfSlugNotExist,omitempty"`
+	// ErrOnCreateDuplicate fails creation if a shelf with this slug already
+	// exists. Defaults to false, in which case a unique suffix is appended.
+	ErrOnCreateDuplicate bool `json:"errOnCreateDuplicate,omitempty"`
+}
+
 // Config describes the desired VM specification passed to VMsService.Create.
 type Config struct {
 	// VCPU is the number of virtual CPUs.
@@ -49,6 +66,10 @@ type Config struct {
 	IdleTimeout int `json:"idleTimeout,omitempty"`
 	// Description is an optional human-readable description.
 	Description string `json:"description,omitempty"`
+
+	// Shelves to bind to the VM on creation. Each entry references a shelf by
+	// ID or Slug (see ShelfBinding). Omitted from the request when empty.
+	Shelves []ShelfBinding `json:"shelves,omitempty"`
 
 	// Template selects a prebuilt image (e.g. "node-22").
 	//
