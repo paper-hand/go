@@ -549,6 +549,282 @@ func TestShelvesGetNotFound(t *testing.T) {
 	}
 }
 
+func TestShelvesUpdatePrivacy(t *testing.T) {
+	var (
+		gotMethod string
+		gotPath   string
+		gotAuth   string
+		gotType   string
+		gotBody   map[string]any
+	)
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		gotType = r.Header.Get("Content-Type")
+
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			t.Fatalf("unmarshal body: %v", err)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"updated":true}`)
+	})
+
+	err := c.Shelves.UpdatePrivacy("my_reports", ShelfPrivacyUpdate{
+		Privacy: ShelfPrivacyRestricted,
+		UserIDs: []string{"user_1", "user_2"},
+	})
+	if err != nil {
+		t.Fatalf("UpdatePrivacy: %v", err)
+	}
+
+	if gotMethod != http.MethodPatch {
+		t.Errorf("method = %q, want PATCH", gotMethod)
+	}
+	if want := routeShelfUpdate + "/my_reports"; gotPath != want {
+		t.Errorf("path = %q, want %q", gotPath, want)
+	}
+	if gotAuth != "Bearer ph_test_key" {
+		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer ph_test_key")
+	}
+	if gotType != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", gotType)
+	}
+	if gotBody["privacy"] != "restricted" {
+		t.Errorf("privacy = %v, want restricted", gotBody["privacy"])
+	}
+	members, ok := gotBody["userIds"].([]any)
+	if !ok {
+		t.Fatalf("userIds missing or wrong type; body = %v", gotBody)
+	}
+	if len(members) != 2 || members[0] != "user_1" || members[1] != "user_2" {
+		t.Errorf("userIds = %v, want [user_1 user_2]", members)
+	}
+}
+
+func TestShelvesUpdatePrivacyOmitsEmptyUserIDs(t *testing.T) {
+	var gotBody map[string]any
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &gotBody)
+		_, _ = io.WriteString(w, `{"updated":true}`)
+	})
+
+	if err := c.Shelves.UpdatePrivacy("s", ShelfPrivacyUpdate{Privacy: ShelfPrivacyPublic}); err != nil {
+		t.Fatalf("UpdatePrivacy: %v", err)
+	}
+
+	if gotBody["privacy"] != "public" {
+		t.Errorf("privacy = %v, want public", gotBody["privacy"])
+	}
+	if _, ok := gotBody["userIds"]; ok {
+		t.Errorf("body must not contain %q key when unset; body = %v", "userIds", gotBody)
+	}
+}
+
+func TestShelvesUpdatePrivacyNotFound(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":"shelf not found"}`)
+	})
+
+	err := c.Shelves.UpdatePrivacy("missing", ShelfPrivacyUpdate{Privacy: ShelfPrivacyPrivate})
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	var apiErr *Error
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error is not *Error: %T (%v)", err, err)
+	}
+	if apiErr.Status != http.StatusNotFound {
+		t.Errorf("Status = %d, want %d", apiErr.Status, http.StatusNotFound)
+	}
+	if apiErr.Message != "shelf not found" {
+		t.Errorf("Message = %q, want %q", apiErr.Message, "shelf not found")
+	}
+}
+
+func TestShelvesUploadFile(t *testing.T) {
+	var (
+		gotUploadURLMethod string
+		gotUploadURLPath   string
+		gotUploadURLAuth   string
+
+		gotPutMethod string
+		gotPutPath   string
+		gotPutType   string
+		gotPutAuth   string
+		gotPutBody   []byte
+
+		gotFilesMethod string
+		gotFilesPath   string
+		gotFilesAuth   string
+		gotFilesBody   map[string]any
+	)
+
+	// The signed URL is filled in once the test server is up so the PUT lands
+	// on this same server. The handler routes by method + path.
+	var putURL string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/put":
+			gotPutMethod = r.Method
+			gotPutPath = r.URL.Path
+			gotPutType = r.Header.Get("Content-Type")
+			gotPutAuth = r.Header.Get("Authorization")
+			gotPutBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+
+		case r.URL.Path == routeShelfUpload+"/my_reports/upload-url":
+			gotUploadURLMethod = r.Method
+			gotUploadURLPath = r.URL.Path
+			gotUploadURLAuth = r.Header.Get("Authorization")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"key":"uploads/abc123","url":"`+putURL+`"}`)
+
+		case r.URL.Path == routeShelfUpload+"/my_reports/files":
+			gotFilesMethod = r.Method
+			gotFilesPath = r.URL.Path
+			gotFilesAuth = r.Header.Get("Authorization")
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Fatalf("read body: %v", err)
+			}
+			if err := json.Unmarshal(raw, &gotFilesBody); err != nil {
+				t.Fatalf("unmarshal body: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"fileId":"file_1"}`)
+
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	// Point the signed URL at the same test server.
+	putURL = c.baseURL + "/put"
+
+	data := []byte("hello, shelf")
+	uploaded, err := c.Shelves.UploadFile("my_reports", UploadFile{
+		Name:        "notes.txt",
+		ContentType: "text/plain",
+		Data:        data,
+	})
+	if err != nil {
+		t.Fatalf("UploadFile: %v", err)
+	}
+
+	// upload-url POST.
+	if gotUploadURLMethod != http.MethodPost {
+		t.Errorf("upload-url method = %q, want POST", gotUploadURLMethod)
+	}
+	if want := routeShelfUpload + "/my_reports/upload-url"; gotUploadURLPath != want {
+		t.Errorf("upload-url path = %q, want %q", gotUploadURLPath, want)
+	}
+	if gotUploadURLAuth != "Bearer ph_test_key" {
+		t.Errorf("upload-url Authorization = %q, want %q", gotUploadURLAuth, "Bearer ph_test_key")
+	}
+
+	// PUT to the signed URL.
+	if gotPutMethod != http.MethodPut {
+		t.Errorf("PUT method = %q, want PUT", gotPutMethod)
+	}
+	if gotPutPath != "/put" {
+		t.Errorf("PUT path = %q, want /put", gotPutPath)
+	}
+	if gotPutType != "text/plain" {
+		t.Errorf("PUT Content-Type = %q, want text/plain", gotPutType)
+	}
+	if gotPutAuth != "" {
+		t.Errorf("PUT Authorization = %q, want empty (signed URL must not be authed)", gotPutAuth)
+	}
+	if string(gotPutBody) != string(data) {
+		t.Errorf("PUT body = %q, want %q", gotPutBody, data)
+	}
+
+	// files POST.
+	if gotFilesMethod != http.MethodPost {
+		t.Errorf("files method = %q, want POST", gotFilesMethod)
+	}
+	if want := routeShelfUpload + "/my_reports/files"; gotFilesPath != want {
+		t.Errorf("files path = %q, want %q", gotFilesPath, want)
+	}
+	if gotFilesAuth != "Bearer ph_test_key" {
+		t.Errorf("files Authorization = %q, want %q", gotFilesAuth, "Bearer ph_test_key")
+	}
+	if gotFilesBody["key"] != "uploads/abc123" {
+		t.Errorf("files key = %v, want uploads/abc123", gotFilesBody["key"])
+	}
+	if gotFilesBody["name"] != "notes.txt" {
+		t.Errorf("files name = %v, want notes.txt", gotFilesBody["name"])
+	}
+	if v, _ := gotFilesBody["size"].(float64); int(v) != len(data) {
+		t.Errorf("files size = %v, want %d", gotFilesBody["size"], len(data))
+	}
+	if gotFilesBody["contentType"] != "text/plain" {
+		t.Errorf("files contentType = %v, want text/plain", gotFilesBody["contentType"])
+	}
+
+	// Return value.
+	if uploaded == nil {
+		t.Fatal("UploadFile returned nil UploadedFile")
+	}
+	if uploaded.FileID != "file_1" {
+		t.Errorf("uploaded.FileID = %q, want %q", uploaded.FileID, "file_1")
+	}
+	if uploaded.Key != "uploads/abc123" {
+		t.Errorf("uploaded.Key = %q, want %q", uploaded.Key, "uploads/abc123")
+	}
+}
+
+func TestShelvesUploadFileDefaultsContentType(t *testing.T) {
+	var (
+		gotPutType      string
+		gotFilesContent any
+	)
+
+	var putURL string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/put":
+			gotPutType = r.Header.Get("Content-Type")
+			w.WriteHeader(http.StatusOK)
+		case r.URL.Path == routeShelfUpload+"/s/upload-url":
+			_, _ = io.WriteString(w, `{"key":"k","url":"`+putURL+`"}`)
+		case r.URL.Path == routeShelfUpload+"/s/files":
+			var body map[string]any
+			raw, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(raw, &body)
+			gotFilesContent = body["contentType"]
+			_, _ = io.WriteString(w, `{"fileId":"file_1"}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	})
+	putURL = c.baseURL + "/put"
+
+	if _, err := c.Shelves.UploadFile("s", UploadFile{Name: "blob", Data: []byte("x")}); err != nil {
+		t.Fatalf("UploadFile: %v", err)
+	}
+
+	if gotPutType != "application/octet-stream" {
+		t.Errorf("PUT Content-Type = %q, want application/octet-stream", gotPutType)
+	}
+	if gotFilesContent != "application/octet-stream" {
+		t.Errorf("files contentType = %v, want application/octet-stream", gotFilesContent)
+	}
+}
+
 func TestShelvesCreateDefaultsPrivacy(t *testing.T) {
 	var gotBody map[string]any
 

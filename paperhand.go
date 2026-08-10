@@ -34,7 +34,7 @@ import (
 const DefaultBaseURL = "https://api.paperhand.io"
 
 // Version is the semantic version of this SDK.
-const Version = "0.1.4"
+const Version = "0.1.5"
 
 // Client is the entry point for the Paperhand SDK. Construct one with
 // NewClient. It is safe for concurrent use by multiple goroutines.
@@ -128,6 +128,52 @@ func (c *Client) do(ctx context.Context, path string, body, out any) error {
 // *Error.
 func (c *Client) get(ctx context.Context, path string, out any) error {
 	return c.request(ctx, http.MethodGet, path, nil, out)
+}
+
+// patch performs a PATCH request to the given API path with a JSON body and
+// decodes the JSON response into out (which may be nil). Mirrors do's auth
+// header and {"error": ...}-based *Error handling. Non-2xx responses are
+// returned as *Error.
+func (c *Client) patch(ctx context.Context, path string, body, out any) error {
+	return c.request(ctx, http.MethodPatch, path, body, out)
+}
+
+// putSignedURL uploads the raw bytes in data to an absolute storage URL (such
+// as a signed R2 PUT URL) with the given Content-Type header. Unlike request,
+// it targets an absolute URL rather than an API path and sends no Authorization
+// header, since the URL itself carries the signature. Non-2xx responses are
+// returned as *Error.
+func (c *Client) putSignedURL(ctx context.Context, url, contentType string, data []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("paperhand: build request: %w", err)
+	}
+	req.Header.Set("Content-Type", contentType)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("paperhand: send request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return fmt.Errorf("paperhand: read response body: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		apiErr := &Error{Status: resp.StatusCode}
+		// Best-effort parse of the {"error": "..."} body.
+		var parsed struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(respBody, &parsed) == nil {
+			apiErr.Message = parsed.Error
+		}
+		return apiErr
+	}
+
+	return nil
 }
 
 // request issues an HTTP request with the given method to the given API path,
