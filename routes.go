@@ -5,10 +5,10 @@ package paperhand
 // every route the client talks to.
 const (
 	// VM instance lifecycle routes.
-	routeVMCreate    = "/vm/create-instance"
+	routeVMCreate    = "/vm/create-vm"
 	routeVMExec      = "/vm/execute-command"
-	routeVMPause     = "/vm/pause-instance"
-	routeVMTerminate = "/vm/terminate-instance"
+	routeVMPause     = "/vm/pause-vm"
+	routeVMTerminate = "/vm/terminate-vm"
 
 	// Shelves routes.
 	routeShelvesCreate = "/shelf"

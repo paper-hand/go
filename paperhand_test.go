@@ -58,7 +58,7 @@ func TestVMsCreate(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"instanceId":"vm_abc123"}`)
+		_, _ = io.WriteString(w, `{"vmId":"vm_abc123"}`)
 	})
 
 	vm, err := c.VMs.Create(Config{
@@ -135,7 +135,7 @@ func TestVMsCreateRespectsExplicitDefaults(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
-		_, _ = io.WriteString(w, `{"instanceId":"vm_1"}`)
+		_, _ = io.WriteString(w, `{"vmId":"vm_1"}`)
 	})
 
 	if _, err := c.VMs.Create(Config{VCPU: 2, Memory: "4GB", Storage: "10GB", Type: "linux/arm64"}); err != nil {
@@ -157,7 +157,7 @@ func TestVMsCreateBindsShelves(t *testing.T) {
 		if err := json.Unmarshal(raw, &gotBody); err != nil {
 			t.Fatalf("unmarshal body: %v", err)
 		}
-		_, _ = io.WriteString(w, `{"instanceId":"vm_1","shelves":["shelf_1"]}`)
+		_, _ = io.WriteString(w, `{"vmId":"vm_1","shelves":["shelf_1"]}`)
 	})
 
 	if _, err := c.VMs.Create(Config{
@@ -206,7 +206,7 @@ func TestVMsCreateOmitsShelvesWhenEmpty(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
-		_, _ = io.WriteString(w, `{"instanceId":"vm_1"}`)
+		_, _ = io.WriteString(w, `{"vmId":"vm_1"}`)
 	})
 
 	if _, err := c.VMs.Create(Config{VCPU: 1, Memory: "1GB"}); err != nil {

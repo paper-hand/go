@@ -74,7 +74,7 @@ type Config struct {
 	// Template selects a prebuilt image (e.g. "node-22").
 	//
 	// TODO: not supported by the API yet, so it is intentionally not
-	// serialized. Wire this up once /vm/create-instance accepts a template.
+	// serialized. Wire this up once /vm/create-vm accepts a template.
 	Template string `json:"-"`
 }
 
@@ -96,7 +96,7 @@ func (s *VMsService) Create(cfg Config) (*VM, error) {
 	}
 
 	var resp struct {
-		InstanceID string `json:"instanceId"`
+		InstanceID string `json:"vmId"`
 	}
 	if err := s.client.do(context.Background(), routeVMCreate, cfg, &resp); err != nil {
 		return nil, err
@@ -132,13 +132,13 @@ type ExecResult struct {
 
 // execRequest is the wire payload for routeVMExec.
 type execRequest struct {
-	InstanceID string `json:"instanceId"`
+	InstanceID string `json:"vmId"`
 	Command    string `json:"command"`
 }
 
 // instanceRequest is the wire payload for the pause/terminate endpoints.
 type instanceRequest struct {
-	InstanceID string `json:"instanceId"`
+	InstanceID string `json:"vmId"`
 }
 
 // Exec runs a command inside the VM and returns its result.
